@@ -537,12 +537,14 @@ form.addEventListener("submit", async (e) => {
   const f = form.elements, num = (n) => Number(f[n].value);
   const body = {
     height_in: num("height_ft") * 12 + num("height_in_rem"),
-    weight_lb: num("weight_lb"), goal_weight_lb: num("goal_weight_lb"), weekly_rate_lb: num("weekly_rate_lb") || 0,
+    weight_lb: num("weight_lb"), goal_weight_lb: num("goal_weight_lb"),
     age: num("age"), sex: f.sex.value, activity: f.activity.value,
     food_likes: f.food_likes.value, food_avoid: f.food_avoid.value,
     training_days: num("training_days") || 3, equipment: f.equipment.value, avoid_exercises: f.avoid_exercises.value,
     max_lifts: Object.fromEntries(["bench", "squat", "deadlift", "ohp"].map((l) => [l, f[`lift_${l}`].value])),
   };
+  // Optional: left blank, the server uses its default of 1 lb a week.
+  if (f.weekly_rate_lb.value.trim() !== "") body.weekly_rate_lb = num("weekly_rate_lb");
   const status = $("#profile-status");
   const firstTime = !state.profile;
   status.textContent = "Saving…";
