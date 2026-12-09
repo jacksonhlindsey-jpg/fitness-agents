@@ -13,6 +13,7 @@ ate; the math stays in code (log_food scales the chosen match's per-100 g values
 """
 
 import json
+import math
 import re
 from typing import Annotated, Literal, Union
 
@@ -256,7 +257,8 @@ class _Session:
         self.logged_keys.add(key)
         self.logged_food = True
         tag = "" if source == "usda" else " (estimated)"
-        self.logged.append(f"Logged {a.name} (~{a.grams:g} g): {values['calories']:.0f} kcal{tag}")
+        kcal = math.floor(values["calories"] + 0.5)  # round half up, like the web page (Python rounds 114.5 to 114)
+        self.logged.append(f"Logged {a.name} (~{a.grams:g} g): {kcal} kcal{tag}")
         result = {"logged": a.name, "grams": a.grams, "calories": values["calories"],
                   "protein_g": values["protein_g"], "source": f"USDA: {match['description']}" if source == "usda" else "estimate"}
         return {**result, "note": note} if note else result

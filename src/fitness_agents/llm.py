@@ -54,6 +54,19 @@ GEMINI_BACKUP_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]  # tried in
 _RETRY_WAITS = (2, 5)        # seconds to wait before each retry on the same model
 GEMINI_TIMEOUT_S = 30        # a call slower than this fails over to the next model
 MAX_QUOTA_WAIT_S = 30        # longest we wait for a per-minute quota to reset
+BENCH_S = 300                # a model that times out or is rate limited is tried last for 5 minutes
+
+_benched_until: dict[str, float] = {}  # model -> monotonic time it may be tried first again
+
+
+def _healthy_first(models: list[str]) -> list[str]:
+    """Same order, but models benched after a recent timeout or 429 go to the back."""
+    now = time.monotonic()
+    return sorted(models, key=lambda m: _benched_until.get(m, 0) > now)  # stable sort keeps order
+
+
+def _bench(model: str) -> None:
+    _benched_until[model] = time.monotonic() + BENCH_S
 
 _gemini_client = None
 
@@ -76,7 +89,7 @@ def _ask_gemini(system: str, prompt: str, schema: type[BaseModel], effort: Effor
         max_output_tokens=config.MAX_OUTPUT_TOKENS[effort],
     )
     first = config.FAST_MODEL if effort == "low" else config.MODEL
-    models = list(dict.fromkeys([first, *GEMINI_BACKUP_MODELS, config.MODEL]))  # in order, no repeats
+    models = _healthy_first(list(dict.fromkeys([first, *GEMINI_BACKUP_MODELS, config.MODEL])))
 
     for round_ in range(2):
         quota_waits = []
@@ -87,15 +100,20 @@ def _ask_gemini(system: str, prompt: str, schema: type[BaseModel], effort: Effor
                     response = _gemini_client.models.generate_content(
                         model=model, contents=prompt, config=request_config
                     )
-                except errors.ServerError:
-                    continue  # overloaded: retry, then fall through to the next model
+                except errors.ServerError as e:
+                    if e.code == 504:  # deadline exceeded: it's slow right now, so don't wait on it again
+                        _bench(model)
+                        break
+                    continue  # overloaded (503): retry briefly, then fall through to the next model
                 except httpx.TimeoutException:
+                    _bench(model)
                     break  # too slow: don't wait on it again, try the next model
                 except httpx.TransportError:
                     continue  # network blip: retry
                 except errors.ClientError as e:
                     if e.code == 429:
                         quota_waits.append(_retry_delay(e))
+                        _bench(model)
                         break  # this model's quota is used up for now: go to the next model
                     if e.code in (400, 401, 403) and "key" in str(e).lower():
                         raise LLMError("Your GEMINI_API_KEY is missing or invalid. Check .env.") from None

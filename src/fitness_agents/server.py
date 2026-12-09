@@ -162,7 +162,8 @@ def _run(payload, thread_id: str) -> dict:
     if "__interrupt__" in result:
         pending = result["__interrupt__"][0].value
         return {"type": "approval", "thread_id": thread_id, **pending}
-    return {"type": "message", "response": result.get("response", ""), "trace": result.get("trace")}
+    return {"type": "message", "response": result.get("response", ""), "trace": result.get("trace"),
+            "intent": result.get("intent")}  # which agent handled it, so the UI can label the reply
 
 
 # --- usage caps (hosted only): the link is public, so limit what one visitor can spend ---

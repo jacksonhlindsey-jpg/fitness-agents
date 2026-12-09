@@ -6,6 +6,12 @@
       "runtimeExecutable": "uv",
       "runtimeArgs": ["run", "fitness-web"],
       "port": 8000
+    },
+    {
+      "name": "fitness-web-test",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["FITNESS_DB=data/uitest.db", "PORT=8001", "uv", "run", "fitness-web"],
+      "port": 8001
     }
   ]
 }

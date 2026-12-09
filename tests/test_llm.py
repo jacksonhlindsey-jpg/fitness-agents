@@ -34,6 +34,15 @@ class FakeModels:
         return SimpleNamespace(text='{"ok": true}')
 
 
+def deadline():
+    return errors.ServerError(504, {"error": {"code": 504, "message": "Deadline expired", "status": "DEADLINE_EXCEEDED"}})
+
+
+@pytest.fixture(autouse=True)
+def clear_bench(monkeypatch):
+    monkeypatch.setattr(llm, "_benched_until", {})
+
+
 @pytest.fixture
 def fake_gemini(monkeypatch):
     monkeypatch.setattr(config, "PROVIDER", "gemini")
@@ -80,3 +89,13 @@ def test_waits_for_quota_reset_then_tries_once_more(fake_gemini, monkeypatch):
     assert llm.ask("sys", "hi", Answer, effort="low").ok
     assert models.calls == ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
     assert max(slept) == 15.0  # no RetryInfo in the fake error, so the default wait
+
+
+def test_a_timed_out_model_is_skipped_at_once_and_benched(fake_gemini):
+    """Seen live: gemini-3.8-flash returned 504 after 38 s; retrying it 3 times stalled plans for minutes."""
+    models = fake_gemini({"gemini-3.8-flash": [deadline()]})
+    assert llm.ask("sys", "hi", Answer, effort="medium").ok
+    assert models.calls == ["gemini-3.8-flash", "gemini-3.6-flash"]  # no retry on the slow model
+    models.calls.clear()
+    assert llm.ask("sys", "again", Answer, effort="medium").ok
+    assert models.calls == ["gemini-3.6-flash"]  # benched model goes to the back for the next call

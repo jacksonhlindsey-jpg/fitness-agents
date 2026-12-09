@@ -68,6 +68,11 @@ CREATE TABLE IF NOT EXISTS food_cache (
     query TEXT PRIMARY KEY,
     data TEXT                       -- per-100g nutrients as JSON, or NULL if not found
 );
+CREATE TABLE IF NOT EXISTS heartbeat (
+    id INTEGER PRIMARY KEY,         -- always 1: the last health check that reached the database
+    at TEXT NOT NULL,
+    beats INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS food_log_user_day ON food_log (user_id, day);
 CREATE INDEX IF NOT EXISTS activity_log_user_day ON activity_log (user_id, day);
 CREATE INDEX IF NOT EXISTS metric_log_user_day ON metric_log (user_id, day);
@@ -79,7 +84,7 @@ TYPES = {
     "postgres": {"id": "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY", "real": "DOUBLE PRECISION"},
 }
 
-TABLES = ("profiles", "food_log", "activity_log", "metric_log", "plans", "food_cache")
+TABLES = ("profiles", "food_log", "activity_log", "metric_log", "plans", "food_cache", "heartbeat")
 
 _ready: set[str] = set()  # databases whose schema has been checked this process
 
@@ -164,9 +169,19 @@ def _migrate_single_user_sqlite(conn: sqlite3.Connection) -> None:
 
 
 def ping() -> None:
-    """A trivial query, to check the database is reachable (and keep a free host awake)."""
+    """Check the database is reachable with a real write and read.
+
+    A free Supabase project pauses after a week without "sufficient user database
+    activity", and a bare SELECT 1 twice a day did not count (it paused Nov 29), so
+    each check updates a heartbeat row and reads a real table.
+    """
     with _db() as db:
-        db.one("SELECT 1 AS ok")
+        db.run(
+            "INSERT INTO heartbeat (id, at, beats) VALUES (1, ?, 1)"
+            " ON CONFLICT (id) DO UPDATE SET at = excluded.at, beats = heartbeat.beats + 1",
+            (datetime.now().isoformat(timespec="seconds"),),
+        )
+        db.one("SELECT COUNT(*) AS n FROM profiles")
 
 
 def today() -> str:

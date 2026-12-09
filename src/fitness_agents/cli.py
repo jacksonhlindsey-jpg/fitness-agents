@@ -135,7 +135,7 @@ def onboard() -> None:
     target = calc.calorie_target(p)
     value = calc.bmi(p["weight_lb"], p["height_in"])
     print(f"\nSaved. BMI {value} ({calc.bmi_category(value)}). "
-          f"Maintenance ~{target['maintenance']} kcal, daily target {target['target']} kcal"
+          f"Maintenance ~{target['maintenance']:,} kcal, daily target {target['target']:,} kcal"
           f" ({target['weekly_rate_lb']:+g} lb/week).")
     if target["floor_applied"]:
         print("Your target was raised to the safe minimum, so progress will be a bit slower than requested.")

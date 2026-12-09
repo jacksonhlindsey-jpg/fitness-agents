@@ -1,7 +1,7 @@
 // Fitness Agents web UI. Plain JS, no build step, so it can be hosted on GitHub Pages as-is.
 
 const API = (window.FITNESS_API_BASE || "").replace(/\/$/, "");
-const state = { profile: null, summary: null, charts: {} };
+const state = { profile: null, charts: {} };
 
 // On the hosted site, each browser is its own user: a random ID kept in this browser.
 // (The local server ignores it, so the web UI and the CLI share one profile there.)
@@ -15,22 +15,32 @@ const USER_ID = (() => {
   }
 })();
 
-// --- tiny DOM helper: text is always inserted as text, never as HTML -------------
+// --- tiny DOM helpers: text is always inserted as text, never as HTML -----------
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === false || v == null) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v === true ? "" : v);
-  }
+  setAttrs(el, attrs);
   for (const c of children.flat()) {
     if (c == null || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
   return el;
 }
+function svg(tag, attrs = {}, ...children) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  setAttrs(el, attrs);
+  el.append(...children);
+  return el;
+}
+function setAttrs(el, attrs) {
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k === "class") el.setAttribute("class", v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+}
+const icon = (name) => svg("svg", { class: "icon", "aria-hidden": "true" }, svg("use", { href: `#i-${name}` }));
 const $ = (sel) => document.querySelector(sel);
 const fmt = (n, digits = 0) => (n == null ? "–" : Number(n).toLocaleString(undefined, { maximumFractionDigits: digits }));
 
@@ -48,35 +58,73 @@ async function api(path, options = {}) {
   return data;
 }
 
-// --- tabs ---------------------------------------------------------------------
+// --- navigation ---------------------------------------------------------------
 
 const loaders = { today: loadToday, progress: loadProgress, plans: loadPlans, profile: loadProfile };
+const navButtons = document.querySelectorAll(".nav button");
 
 function showView(name) {
-  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.view === name));
+  navButtons.forEach((b) => b.setAttribute("aria-selected", b.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== `view-${name}`));
   loaders[name]?.().catch((e) => console.error(e));
   try { localStorage.setItem("fitness-tab", name); } catch {}
 }
-document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+navButtons.forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+
+function setStatus(kind, text) {
+  $("#status-dot").className = `dot ${kind}`;
+  $("#model-status").textContent = text;
+}
+
+// The sidebar's "Today" box: calories eaten against the target.
+async function refreshGlance() {
+  try {
+    const { totals, summary } = await api("/api/today");
+    if (!summary) return;
+    const target = summary.calories.target;
+    $("#glance-eaten").textContent = fmt(totals.calories);
+    $("#glance-target").textContent = fmt(target);
+    const bar = $("#glance-bar");
+    bar.style.width = `${Math.min(totals.calories / target, 1) * 100}%`;
+    bar.parentElement.classList.toggle("over", totals.calories > target * 1.1);
+    $("#glance").hidden = false;
+  } catch {}
+}
 
 // --- chat ---------------------------------------------------------------------
 
 const messages = $("#messages");
+// Which agent handled a reply, from the Orchestrator's routing decision.
+const AGENT = { log: "Tracker agent", progress: "Progress", chat: "Orchestrator",
+                meal_plan: "Planners + Reviewer", workout_plan: "Planners + Reviewer", full_plan: "Planners + Reviewer" };
 
-function addMessage(kind, content) {
-  const el = h("div", { class: `msg ${kind}` }, content);
+function addMessage(kind, content, agent) {
+  const el = h("div", { class: `msg ${kind}` },
+    agent ? h("div", { class: "who" }, h("span", { class: "agent-chip" }, agent)) : null,
+    h("div", { class: "msg-body" }, content));
   messages.append(el);
   el.scrollIntoView({ behavior: "smooth", block: "end" });
+  return el;
+}
+
+function thinkingMessage(text) {
+  const label = h("span", {}, text);
+  const el = h("div", { class: "msg agent thinking", role: "status" }, h("span", { class: "dots" }, h("i"), h("i"), h("i")), label);
+  messages.append(el);
+  el.scrollIntoView({ behavior: "smooth", block: "end" });
+  el.say = (t) => (label.textContent = t);
   return el;
 }
 
 function welcome() {
   messages.append(
     h("div", { class: "welcome" },
-      h("h2", {}, "Talk to your fitness agents"),
-      "Log what you ate, drank, weighed, ran, or lifted in plain English, or ask for a meal plan, a workout plan, or both. Plans are checked by a Reviewer agent and nothing is saved until you approve it.")
-  );
+      h("h2", {}, "What did you eat, lift, or run today?"),
+      h("p", {}, "Type it the way you'd text a friend. The agents look up real nutrition data, keep your totals, and draft plans around your goals."),
+      h("div", { class: "steps" },
+        h("div", { class: "step" }, h("strong", {}, h("b", {}, "1"), "Log"), "Meals, water, weight, runs, and lifts, in plain English."),
+        h("div", { class: "step" }, h("strong", {}, h("b", {}, "2"), "Plan"), "Ask for a meal plan, a workout plan, or both."),
+        h("div", { class: "step" }, h("strong", {}, h("b", {}, "3"), "Approve"), "A Reviewer checks every plan; nothing is saved until you approve it."))));
 }
 
 async function send(text) {
@@ -87,12 +135,13 @@ async function send(text) {
   const input = $("#composer-input");
   input.value = "";
   setBusy(true);
-  const thinking = addMessage("agent thinking", "Agents working");
-  const slow = setTimeout(() => (thinking.firstChild.textContent = "Still working… plan requests take 30–60 seconds"), 6000);
+  const thinking = thinkingMessage("The agents are working on it");
+  const slow = setTimeout(() => thinking.say("Still working. Plans take 30 to 60 seconds."), 7000);
   try {
     const result = await api("/api/chat", { method: "POST", body: { message: text } });
     thinking.remove();
     handleResult(result);
+    refreshGlance();
   } catch (e) {
     thinking.remove();
     addMessage("error", e.message);
@@ -110,7 +159,7 @@ function handleResult(result) {
     renderApproval(card, result);
     card.scrollIntoView({ behavior: "smooth", block: "start" });
   } else {
-    const msg = addMessage("agent", result.response || "Done.");
+    const msg = addMessage("agent", result.response || "Done.", AGENT[result.intent]);
     if (result.trace) msg.append(traceView(result.trace));
   }
 }
@@ -128,7 +177,7 @@ function traceView(trace) {
     h("summary", {}, `How the Tracker agent worked this out · ${steps.length} step${steps.length === 1 ? "" : "s"}`),
     h("ol", {}, steps.map((s) =>
       h("li", {},
-        h("div", { class: "thought" }, h("strong", {}, "Thought "), s.thought,
+        h("div", { class: "thought" }, s.thought,
           s.seconds != null ? h("span", { class: "muted" }, ` · ${s.model}, ${s.seconds} s`) : null),
         s.calls.map((c) => h("div", { class: "call" },
           h("code", {}, `${c.tool}(${JSON.stringify(c.input)})`),
@@ -145,49 +194,56 @@ $("#suggestions").addEventListener("click", (e) => { if (e.target.dataset.say) s
 
 // --- plans --------------------------------------------------------------------
 
+const chip = (label, value) => h("span", { class: "chip" }, `${label} `, h("strong", {}, value));
+
 function mealPlanView(plan) {
   const t = plan.totals, m = plan.macro_targets;
   return h("div", { class: "plan-section" },
-    h("h3", {}, "Meal plan"),
-    h("div", { class: "plan-meta" },
-      `${fmt(t.calories)} of ${fmt(plan.calorie_target)} kcal · protein ${t.protein_g}/${m.protein_g} g · carbs ${t.carbs_g}/${m.carbs_g} g · fat ${t.fat_g}/${m.fat_g} g`),
-    plan.meals.map((meal) =>
+    h("div", { class: "plan-head" }, h("h3", {}, "Meal plan"),
+      h("span", { class: "muted" }, `${fmt(t.calories)} of ${fmt(plan.calorie_target)} kcal`)),
+    h("div", { class: "chips" },
+      chip("Protein", `${t.protein_g} / ${m.protein_g} g`), chip("Carbs", `${t.carbs_g} / ${m.carbs_g} g`), chip("Fat", `${t.fat_g} / ${m.fat_g} g`)),
+    h("div", { class: "meals" }, plan.meals.map((meal) =>
       h("div", { class: "meal" },
-        h("div", { class: "meal-head" },
-          h("span", {}, meal.name),
-          h("span", { class: "muted" }, `${fmt(meal.items.reduce((s, i) => s + i.calories, 0))} kcal`)),
-        h("ul", {}, meal.items.map((i) => h("li", {}, `${i.amount} ${i.food} · ${fmt(i.calories)} kcal, ${fmt(i.protein_g)} g protein`))),
-        meal.swap_options?.length ? h("div", { class: "swaps" }, "Swaps: " + meal.swap_options.join(" · ")) : null)),
-    plan.notes ? h("div", { class: "swaps" }, plan.notes) : null
-  );
+        h("div", { class: "meal-head" }, h("span", {}, meal.name),
+          h("span", {}, `${fmt(meal.items.reduce((s, i) => s + i.calories, 0))} kcal`)),
+        h("ul", {}, meal.items.map((i) =>
+          h("li", {}, h("span", {}, `${i.amount} ${i.food}`), h("span", {}, `${fmt(i.calories)} kcal · ${fmt(i.protein_g)} g P`)))),
+        meal.swap_options?.length ? h("div", { class: "swaps" }, "Swaps: " + meal.swap_options.join(" · ")) : null))),
+    plan.notes ? h("p", { class: "plan-note" }, plan.notes) : null);
 }
 
 function workoutPlanView(plan) {
   const weak = plan.weak_points?.length ? plan.weak_points.join(", ") : "none identified";
+  const trainingDays = plan.days.filter((d) => d.exercises.length).length;
   return h("div", { class: "plan-section" },
-    h("h3", {}, "Workout plan"),
-    h("div", { class: "plan-meta" }, `Weak points: ${weak}. ${plan.weak_point_strategy}`),
-    h("div", { class: "days" },
-      plan.days.map((d) =>
-        d.exercises.length
-          ? h("div", { class: "day" },
-              h("strong", {}, d.day), h("div", { class: "focus" }, d.focus),
-              h("ul", {}, d.exercises.map((x) =>
-                h("li", {}, `${x.name}: ${x.sets} × ${x.reps}${x.weight_lb ? ` @ ${fmt(x.weight_lb)} lb` : ""}`))))
-          : h("div", { class: "day rest" }, h("strong", {}, d.day), "Rest"))),
-    plan.notes ? h("div", { class: "swaps" }, plan.notes) : null
-  );
+    h("div", { class: "plan-head" }, h("h3", {}, "Workout plan"),
+      h("span", { class: "muted" }, `${trainingDays} training day${trainingDays === 1 ? "" : "s"}`)),
+    h("div", { class: "chips" }, chip("Weak points", weak)),
+    plan.weak_point_strategy ? h("p", { class: "plan-note", style: "margin: 0 0 14px" }, plan.weak_point_strategy) : null,
+    h("div", { class: "days" }, plan.days.map((d) =>
+      d.exercises.length
+        ? h("div", { class: "day" },
+            h("strong", {}, d.day), h("div", { class: "focus" }, d.focus),
+            h("ul", {}, d.exercises.map((x) =>
+              h("li", {}, `${x.name}: ${x.sets} × ${x.reps}${x.weight_lb ? ` @ ${fmt(x.weight_lb)} lb` : ""}`))))
+        : h("div", { class: "day rest" }, h("strong", {}, d.day), "Rest"))),
+    plan.notes ? h("p", { class: "plan-note" }, plan.notes) : null);
 }
 
 function renderApproval(card, pending) {
   card.replaceChildren();
+  card.append(h("div", { class: "who" }, h("span", { class: "agent-chip" }, "Planners + Reviewer")));
   // The human gate: name the exact action and show its exact arguments, not a summary.
   const args = {};
   if (pending.meal_plan) args.meal_plan = pending.meal_plan;
   if (pending.workout_plan) args.workout_plan = pending.workout_plan;
   card.append(h("div", { class: "gate" },
-    h("strong", {}, "Waiting for your approval. "),
-    `Approve runs save_plans(${Object.keys(args).join(", ")}) on this browser's profile. Nothing is saved until you click it.`,
+    icon("lock"),
+    h("div", {},
+      h("strong", {}, "Waiting for your approval. "),
+      "Approve runs ", h("code", {}, `save_plans(${Object.keys(args).join(", ")})`),
+      " on this browser's profile. Nothing is saved until you click it."),
     h("details", { class: "gate-args" },
       h("summary", {}, "Show the exact data that will be saved"),
       h("pre", {}, JSON.stringify(args, null, 2)))));
@@ -225,7 +281,7 @@ function renderApproval(card, pending) {
     const sendBtn = h("button", { class: "primary", onclick: () => {
       const targets = boxes.map((b) => b.firstChild).filter((c) => c.checked).map((c) => c.value);
       if (!textarea.value.trim() || !targets.length) return textarea.focus();
-      decide({ action: "edit", targets, feedback: textarea.value }, "Redrafting… (30–60 seconds)");
+      decide({ action: "edit", targets, feedback: textarea.value }, "Redrafting… (30 to 60 seconds)");
     } }, "Send changes");
     bar.append(h("div", { class: "edit-box" }, textarea, kinds.length > 1 ? h("div", { class: "edit-targets" }, boxes) : null, h("div", {}, sendBtn)));
     textarea.focus();
@@ -249,31 +305,54 @@ async function loadPlans() {
 // --- today --------------------------------------------------------------------
 
 function tile(label, value, unit, sub, ratio) {
-  const meter = ratio == null ? null
-    : h("div", { class: `meter${ratio > 1.1 ? " over" : ""}`, role: "img", "aria-label": `${Math.round(ratio * 100)}% of target` },
-        h("span", { style: `width:${Math.min(ratio, 1) * 100}%` }));
   return h("div", { class: "tile" },
     h("div", { class: "label" }, label),
     h("div", { class: "value" }, value, unit ? h("small", {}, ` ${unit}`) : null),
     sub ? h("div", { class: "sub" }, sub) : null,
-    meter);
+    ratio == null ? null : progressBar(ratio));
+}
+
+function progressBar(ratio) {
+  return h("div", { class: `bar${ratio > 1.1 ? " over" : ""}`, role: "img", "aria-label": `${Math.round(ratio * 100)}% of target` },
+    h("span", { style: `width:${Math.min(Math.max(ratio, 0), 1) * 100}%` }));
+}
+
+// Calories eaten against the daily target, as a ring (drawn from the numbers, no images).
+function calorieRing(eaten, target) {
+  const r = 54, length = 2 * Math.PI * r, ratio = target ? eaten / target : 0;
+  return h("div", { class: `ring${ratio > 1.1 ? " over" : ""}`, role: "img", "aria-label": `${fmt(eaten)} of ${fmt(target)} kcal eaten` },
+    svg("svg", { viewBox: "0 0 128 128" },
+      svg("circle", { class: "track", cx: 64, cy: 64, r }),
+      svg("circle", { class: "fill", cx: 64, cy: 64, r, "stroke-dasharray": length,
+                      "stroke-dashoffset": length * (1 - Math.min(ratio, 1)) })),
+    h("div", { class: "ring-center" },
+      h("div", { class: "ring-value" }, fmt(eaten)),
+      h("div", { class: "ring-sub" }, `of ${fmt(target)} kcal`)));
+}
+
+function macroRow(label, eaten, target, unit) {
+  return h("div", {},
+    h("div", { class: "macro-head" }, h("strong", {}, label), h("span", {}, `${fmt(eaten)} / ${fmt(target)} ${unit}`)),
+    progressBar(target ? eaten / target : 0));
 }
 
 async function loadToday() {
   const { date, totals, entries, summary } = await api("/api/today");
-  $("#today-date").textContent = new Date(date + "T12:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
-  const tiles = $("#today-tiles");
+  $("#today-date").textContent = new Date(date + "T12:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const box = $("#today-summary");
   if (summary) {
     const target = summary.calories.target, m = summary.macros;
     const left = target - totals.calories;
-    tiles.replaceChildren(
-      tile("Calories", fmt(totals.calories), `/ ${fmt(target)}`, left >= 0 ? `${fmt(left)} left` : `${fmt(-left)} over`, totals.calories / target),
-      tile("Protein", fmt(totals.protein_g), `/ ${m.protein_g} g`, null, totals.protein_g / m.protein_g),
-      tile("Carbs", fmt(totals.carbs_g), `/ ${m.carbs_g} g`, null, totals.carbs_g / m.carbs_g),
-      tile("Fat", fmt(totals.fat_g), `/ ${m.fat_g} g`, null, totals.fat_g / m.fat_g),
-      tile("Water", fmt(totals.water_oz), `/ ${summary.water_goal_oz} oz`, "suggested goal", totals.water_oz / summary.water_goal_oz));
+    box.replaceChildren(h("div", { class: "card today-hero" },
+      calorieRing(totals.calories, target),
+      h("div", { class: "macros" },
+        h("div", { class: "left-line" }, h("strong", {}, fmt(Math.abs(left))), left >= 0 ? " kcal left today" : " kcal over today"),
+        macroRow("Protein", totals.protein_g, m.protein_g, "g"),
+        macroRow("Carbs", totals.carbs_g, m.carbs_g, "g"),
+        macroRow("Fat", totals.fat_g, m.fat_g, "g"),
+        macroRow("Water", totals.water_oz, summary.water_goal_oz, "oz"))));
   } else {
-    tiles.replaceChildren(h("p", { class: "notice" }, "Set up your profile to see your daily targets."));
+    box.replaceChildren(h("p", { class: "notice" }, "Set up your profile to see your daily targets."));
   }
 
   $("#today-foods").replaceChildren(entries.foods.length
@@ -297,7 +376,11 @@ function activityDetail(a) {
   if (a.distance_mi && a.duration_min) parts.push(pace(a.duration_min / a.distance_mi) + " /mi");
   return parts.join(" · ");
 }
-const pace = (minPerMile) => `${Math.floor(minPerMile)}:${String(Math.round((minPerMile % 1) * 60)).padStart(2, "0")}`;
+const pace = (minPerMile) => {
+  let m = Math.floor(minPerMile), s = Math.round((minPerMile - m) * 60);
+  if (s === 60) { m += 1; s = 0; }
+  return `${m}:${String(s).padStart(2, "0")}`;
+};
 
 // --- progress (charts) --------------------------------------------------------
 
@@ -455,6 +538,7 @@ form.addEventListener("submit", async (e) => {
     status.textContent = "Saved.";
     renderProfileTiles(summary);
     $("#profile-intro").hidden = true;
+    refreshGlance();
     setTimeout(() => (status.textContent = ""), 2500);
   } catch (err) {
     status.textContent = err.message;
@@ -466,24 +550,26 @@ form.addEventListener("submit", async (e) => {
 (async function init() {
   welcome();
   // Free hosting puts the server to sleep when idle; waking it takes about a minute.
-  const waking = setTimeout(() => {
-    $("#model-status").textContent = "waking server…";
-    addMessage("agent thinking", "Waking up the server (free hosting sleeps when idle, this takes about a minute)");
+  let waking = null;
+  const wakeTimer = setTimeout(() => {
+    setStatus("waking", "Waking the server…");
+    waking = thinkingMessage("Waking up the server. Free hosting sleeps when idle, so this takes about a minute.");
   }, 2500);
   try {
     const { provider, model, multi_user } = await api("/api/status");
-    clearTimeout(waking);
-    $(".msg.thinking")?.remove();
-    $("#model-status").textContent = `${model} · ${provider}`;
+    clearTimeout(wakeTimer);
+    waking?.remove();
+    setStatus("ok", `${model} · ${provider}`);
     $("#hosted-note").hidden = !multi_user;
     const { profile } = await api("/api/profile");
     let tab = "chat";
     try { tab = localStorage.getItem("fitness-tab") || "chat"; } catch {}
     showView(profile ? tab : "profile");
+    if (profile) refreshGlance();
   } catch {
-    clearTimeout(waking);
-    $(".msg.thinking")?.remove();
-    $("#model-status").textContent = "API offline";
+    clearTimeout(wakeTimer);
+    waking?.remove();
+    setStatus("down", "Server offline");
     addMessage("error", API
       ? "Can't reach the agents' server right now. It may still be waking up; refresh in a minute."
       : "Can't reach the agents' server. Start it with: uv run fitness-web");
