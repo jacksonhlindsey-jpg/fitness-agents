@@ -37,12 +37,17 @@ def ask(system: str, prompt: str, schema: type[T], effort: Effort = "low") -> T:
     providers = {"gemini": _ask_gemini, "ollama": _ask_ollama, "anthropic": _ask_anthropic}
     last_call.model = config.FAST_MODEL if effort == "low" else config.MODEL
     start = time.monotonic()
-    text = providers[config.PROVIDER](system, prompt, schema, effort)
-    last_call.seconds = round(time.monotonic() - start, 1)
-    try:
-        return schema.model_validate_json(text)
-    except ValidationError:
-        raise LLMError("The model's answer didn't match the expected format. Try again.") from None
+    # A malformed or cut-off answer is usually a one-off (the Dec 9 eval saw one in 45 runs),
+    # so ask once more before giving up.
+    for attempt in range(2):
+        text = providers[config.PROVIDER](system, prompt, schema, effort)
+        try:
+            result = schema.model_validate_json(text)
+        except ValidationError:
+            continue
+        last_call.seconds = round(time.monotonic() - start, 1)
+        return result
+    raise LLMError("The model's answer didn't match the expected format. Try again.")
 
 
 # --- Gemini (free tier) ------------------------------------------------------

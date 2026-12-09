@@ -99,3 +99,17 @@ def test_a_timed_out_model_is_skipped_at_once_and_benched(fake_gemini):
     models.calls.clear()
     assert llm.ask("sys", "again", Answer, effort="medium").ok
     assert models.calls == ["gemini-3.6-flash"]  # benched model goes to the back for the next call
+
+
+def test_a_malformed_answer_is_asked_again_once(fake_gemini, monkeypatch):
+    answers = iter(['{"ok": tr', '{"ok": true}'])
+    models = fake_gemini({})
+    monkeypatch.setattr(models, "generate_content", lambda model, contents, config: SimpleNamespace(text=next(answers)))
+    assert llm.ask("sys", "hi", Answer).ok
+
+
+def test_two_malformed_answers_give_a_clear_error(fake_gemini, monkeypatch):
+    models = fake_gemini({})
+    monkeypatch.setattr(models, "generate_content", lambda model, contents, config: SimpleNamespace(text="not json"))
+    with pytest.raises(llm.LLMError, match="expected format"):
+        llm.ask("sys", "hi", Answer)

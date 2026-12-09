@@ -136,7 +136,7 @@ async function send(text) {
   input.value = "";
   setBusy(true);
   const thinking = thinkingMessage("The agents are working on it");
-  const slow = setTimeout(() => thinking.say("Still working. Plans take 30 to 60 seconds."), 7000);
+  const slow = setTimeout(() => thinking.say("Still working. Plans can take up to 2 minutes on the free model tier."), 7000);
   try {
     const result = await api("/api/chat", { method: "POST", body: { message: text } });
     thinking.remove();
@@ -281,7 +281,7 @@ function renderApproval(card, pending) {
     const sendBtn = h("button", { class: "primary", onclick: () => {
       const targets = boxes.map((b) => b.firstChild).filter((c) => c.checked).map((c) => c.value);
       if (!textarea.value.trim() || !targets.length) return textarea.focus();
-      decide({ action: "edit", targets, feedback: textarea.value }, "Redrafting… (30 to 60 seconds)");
+      decide({ action: "edit", targets, feedback: textarea.value }, "Redrafting… (up to 2 minutes)");
     } }, "Send changes");
     bar.append(h("div", { class: "edit-box" }, textarea, kinds.length > 1 ? h("div", { class: "edit-targets" }, boxes) : null, h("div", {}, sendBtn)));
     textarea.focus();
