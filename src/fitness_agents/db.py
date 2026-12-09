@@ -11,6 +11,7 @@ summaries they need (see the long-context risk in the proposal).
 """
 
 import json
+import math
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -252,7 +253,8 @@ def day_totals(user_id: str, day: str | None = None) -> dict:
             " WHERE user_id = ? AND day = ? AND metric = 'water_oz'",
             (user_id, day),
         )
-    return {k: round(v) for k, v in {**food, **water}.items()}
+    # Round half up, like the web page and the Tracker's reply (Python's round(114.5) is 114).
+    return {k: math.floor(v + 0.5) for k, v in {**food, **water}.items()}
 
 
 def day_entries(user_id: str, day: str | None = None) -> dict:

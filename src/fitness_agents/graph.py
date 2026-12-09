@@ -43,7 +43,7 @@ def route_intent(state: FitnessState):
         if state.get("plans_left", 1) <= 0:
             return "plan_limit"
         return state["planners"]
-    return END  # chat: the Orchestrator already wrote the reply
+    return END  # chat or off_topic: the Orchestrator already wrote the reply
 
 
 def plan_limit(state: FitnessState) -> FitnessState:

@@ -218,6 +218,21 @@ td.num, th.num { text-align: right; }
 .welcome { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px 24px; box-shadow: var(--shadow); }
 .welcome h2 { font-size: 18px; margin-bottom: 6px; }
 .welcome > p { color: var(--text-2); }
+.guide-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px; }
+.guide-head h2 { margin: 0; }
+.icon-btn {
+  width: 32px; height: 32px; border-radius: 8px; border: 0; background: none; color: var(--text-3);
+  display: grid; place-content: center; cursor: pointer; flex: none;
+}
+.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.try-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; font-size: 13.5px; color: var(--text-3); }
+.try { border: 1px dashed var(--border); background: none; border-radius: 999px; padding: 5px 12px; cursor: pointer; color: var(--text-2); font-size: 13.5px; }
+.try:hover:not(:disabled) { border-color: var(--accent); border-style: solid; color: var(--accent); }
+.next-step { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; margin-top: 16px; border-color: color-mix(in srgb, var(--good) 40%, var(--border)); }
+.next-step h2 { margin: 0 0 2px; font-size: 16px; }
+.next-step p { color: var(--text-2); font-size: 14px; }
+.next-icon { width: 40px; height: 40px; border-radius: 50%; background: var(--good-soft); color: var(--good); display: grid; place-content: center; }
+.next-icon .icon { width: 22px; height: 22px; stroke-width: 2.2; }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 18px; }
 .step { background: var(--surface-2); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 13.5px; color: var(--text-2); }
 .step strong { display: block; color: var(--text); font-size: 14px; margin-bottom: 2px; }
@@ -345,6 +360,8 @@ td.num, th.num { text-align: right; }
   .composer-wrap { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
   .msg { max-width: 92%; }
   .steps { grid-template-columns: 1fr; }
+  .next-step { grid-template-columns: auto 1fr; }
+  .next-step button { grid-column: 1 / -1; }
   .today-hero { grid-template-columns: 1fr; justify-items: center; gap: 22px; }
   .today-hero .macros { width: 100%; }
   .tile .value { font-size: 21px; }

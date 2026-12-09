@@ -25,6 +25,8 @@
   <symbol id="i-plans" viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 14h7M8.5 18h4"/></symbol>
   <symbol id="i-profile" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c0-4 3.4-6 7.5-6s7.5 2 7.5 6"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
 </svg>
 
@@ -162,14 +164,14 @@
         </fieldset>
         <fieldset class="card">
           <legend>Food</legend>
-          <label class="wide">Foods you like <input name="food_likes" placeholder="eggs, chicken, rice"></label>
-          <label class="wide">Foods to avoid or allergies <input name="food_avoid" placeholder="peanuts, shellfish"></label>
+          <label class="wide">Foods you like <input name="food_likes" maxlength="200" placeholder="eggs, chicken, rice"></label>
+          <label class="wide">Foods to avoid or allergies <input name="food_avoid" maxlength="200" placeholder="peanuts, shellfish"></label>
         </fieldset>
         <fieldset class="card">
           <legend>Training</legend>
           <label>Training days per week <input name="training_days" type="number" min="1" max="7" value="3"></label>
-          <label>Equipment <input name="equipment" value="full gym"></label>
-          <label class="wide">Exercises to avoid <input name="avoid_exercises" placeholder="leg press"></label>
+          <label>Equipment <input name="equipment" maxlength="100" value="full gym"></label>
+          <label class="wide">Exercises to avoid <input name="avoid_exercises" maxlength="200" placeholder="leg press"></label>
           <p class="hint wide">Max lifts: a one-rep max (225) or a recent set (185x5). Leave blank if you don't know.</p>
           <label>Bench <input name="lift_bench" placeholder="185x5"></label>
           <label>Squat <input name="lift_squat"></label>
@@ -181,6 +183,7 @@
           <span class="form-status" id="profile-status" role="status"></span>
         </div>
       </form>
+      <div id="profile-next" class="next-step card" hidden role="status"></div>
     </section>
 
     <footer class="disclaimer">

@@ -107,3 +107,8 @@ def test_long_messages_are_rejected(client):
 
 def test_health_touches_the_database(client):
     assert client.get("/api/health").json() == {"ok": True}
+
+
+def test_long_profile_text_is_rejected(client):
+    """Profile text is untrusted input the planners read on every plan, so it stays short."""
+    assert client.put("/api/profile", json={**PROFILE, "food_likes": "x" * 201}).status_code == 422

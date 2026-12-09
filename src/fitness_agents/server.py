@@ -59,11 +59,12 @@ class ProfileIn(BaseModel):
     sex: Literal["male", "female"]
     activity: Literal["sedentary", "light", "moderate", "active", "very_active"]
     weekly_rate_lb: float = Field(default=1.0, ge=0, le=5)
-    food_likes: str = ""
-    food_avoid: str = ""
+    # Free text the planners read: kept short, since it is untrusted input that persists.
+    food_likes: str = Field(default="", max_length=200)
+    food_avoid: str = Field(default="", max_length=200)
     training_days: int = Field(default=3, ge=1, le=7)
-    equipment: str = "full gym"
-    avoid_exercises: str = ""
+    equipment: str = Field(default="full gym", max_length=100)
+    avoid_exercises: str = Field(default="", max_length=200)
     max_lifts: dict[Literal["bench", "squat", "deadlift", "ohp"], str] = {}
 
 
@@ -150,7 +151,7 @@ class ApproveIn(BaseModel):
     thread_id: str
     action: Literal["approve", "edit", "reject"]
     targets: list[Literal["meal", "workout"]] = []
-    feedback: str = ""
+    feedback: str = Field(default="", max_length=400)
 
 
 def _run(payload, thread_id: str) -> dict:

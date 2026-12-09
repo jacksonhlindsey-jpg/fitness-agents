@@ -2,7 +2,7 @@
 
 from typing import Literal, TypedDict
 
-Intent = Literal["log", "meal_plan", "workout_plan", "full_plan", "progress", "chat"]
+Intent = Literal["log", "meal_plan", "workout_plan", "full_plan", "progress", "chat", "off_topic"]
 Planner = Literal["nutrition_planner", "workout_planner"]
 
 

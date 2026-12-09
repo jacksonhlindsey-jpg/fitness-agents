@@ -95,7 +95,7 @@ async function refreshGlance() {
 
 const messages = $("#messages");
 // Which agent handled a reply, from the Orchestrator's routing decision.
-const AGENT = { log: "Tracker agent", progress: "Progress", chat: "Orchestrator",
+const AGENT = { log: "Tracker agent", progress: "Progress", chat: "Orchestrator", off_topic: "Orchestrator",
                 meal_plan: "Planners + Reviewer", workout_plan: "Planners + Reviewer", full_plan: "Planners + Reviewer" };
 
 function addMessage(kind, content, agent) {
@@ -116,15 +116,27 @@ function thinkingMessage(text) {
   return el;
 }
 
+// "Getting started" card at the top of Chat. Closing it is remembered in this browser.
+const GUIDE_KEY = "fitness-guide-dismissed";
+const guideDismissed = () => { try { return localStorage.getItem(GUIDE_KEY) === "1"; } catch { return false; } };
+
 function welcome() {
-  messages.append(
-    h("div", { class: "welcome" },
-      h("h2", {}, "What did you eat, lift, or run today?"),
-      h("p", {}, "Type it the way you'd text a friend. The agents look up real nutrition data, keep your totals, and draft plans around your goals."),
-      h("div", { class: "steps" },
-        h("div", { class: "step" }, h("strong", {}, h("b", {}, "1"), "Log"), "Meals, water, weight, runs, and lifts, in plain English."),
-        h("div", { class: "step" }, h("strong", {}, h("b", {}, "2"), "Plan"), "Ask for a meal plan, a workout plan, or both."),
-        h("div", { class: "step" }, h("strong", {}, h("b", {}, "3"), "Approve"), "A Reviewer checks every plan; nothing is saved until you approve it."))));
+  if (guideDismissed() || $(".welcome")) return;
+  const card = h("div", { class: "welcome", role: "note", "aria-label": "Getting started" },
+    h("div", { class: "guide-head" },
+      h("h2", {}, "Getting started"),
+      h("button", { class: "icon-btn", "aria-label": "Dismiss getting started", title: "Dismiss",
+        onclick: () => { card.remove(); try { localStorage.setItem(GUIDE_KEY, "1"); } catch {} } }, icon("close"))),
+    h("p", {}, "Type what you did the way you'd text a friend. The agents look up real nutrition data, keep your totals, and draft plans around your goals."),
+    h("div", { class: "steps" },
+      h("div", { class: "step" }, h("strong", {}, h("b", {}, "1"), "Log"), "Meals, water, weight, runs, and lifts, in plain English."),
+      h("div", { class: "step" }, h("strong", {}, h("b", {}, "2"), "Plan"), "Ask for a meal plan, a workout plan, or both."),
+      h("div", { class: "step" }, h("strong", {}, h("b", {}, "3"), "Approve"), "A Reviewer checks every plan; nothing is saved until you approve it.")),
+    h("div", { class: "try-row" },
+      h("span", {}, "Try one:"),
+      ["had 2 eggs and toast with coffee", "ran 3 miles in 27 minutes", "make me a meal plan"].map((text) =>
+        h("button", { class: "try", onclick: () => send(text) }, `“${text}”`))));
+  messages.prepend(card);
 }
 
 async function send(text) {
@@ -276,7 +288,7 @@ function renderApproval(card, pending) {
   const rejectBtn = h("button", { class: "secondary", onclick: () => decide({ action: "reject" }, "Discarding…") }, "Reject");
   const editBtn = h("button", { class: "secondary", onclick: () => {
     editBtn.remove();
-    const textarea = h("textarea", { placeholder: "What should change? e.g. no oatmeal, more fish, only 3 gym days", "aria-label": "Requested changes" });
+    const textarea = h("textarea", { maxlength: 400, placeholder: "What should change? e.g. no oatmeal, more fish, only 3 gym days", "aria-label": "Requested changes" });
     const boxes = kinds.map((k) => h("label", {}, h("input", { type: "checkbox", value: k, checked: true }), ` ${k} plan`));
     const sendBtn = h("button", { class: "primary", onclick: () => {
       const targets = boxes.map((b) => b.firstChild).filter((c) => c.checked).map((c) => c.value);
@@ -532,18 +544,41 @@ form.addEventListener("submit", async (e) => {
     max_lifts: Object.fromEntries(["bench", "squat", "deadlift", "ohp"].map((l) => [l, f[`lift_${l}`].value])),
   };
   const status = $("#profile-status");
+  const firstTime = !state.profile;
   status.textContent = "Saving…";
   try {
-    const { summary } = await api("/api/profile", { method: "PUT", body });
+    const { profile, summary } = await api("/api/profile", { method: "PUT", body });
+    state.profile = profile;
     status.textContent = "Saved.";
     renderProfileTiles(summary);
     $("#profile-intro").hidden = true;
     refreshGlance();
     setTimeout(() => (status.textContent = ""), 2500);
+    if (firstTime) showNextStep(summary);
   } catch (err) {
     status.textContent = err.message;
   }
 });
+
+// After the first save: point the visitor at Chat instead of leaving them on a form.
+function showNextStep(summary) {
+  const box = $("#profile-next");
+  box.replaceChildren(
+    h("div", { class: "next-icon" }, icon("check")),
+    h("div", { class: "next-body" },
+      h("h2", {}, "You're all set"),
+      h("p", {}, `Your daily target is ${fmt(summary.calories.target)} kcal with ${summary.macros.protein_g} g of protein. `
+        + "Now tell the agents what you ate or did today, or ask for a plan.")),
+    h("button", { class: "primary", onclick: () => {
+      box.hidden = true;
+      showView("chat");
+      welcome();
+      window.scrollTo({ top: 0 });
+      $("#composer-input").focus({ preventScroll: true });
+    } }, "Start chatting →"));
+  box.hidden = false;
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+}
 
 // --- start --------------------------------------------------------------------
 
